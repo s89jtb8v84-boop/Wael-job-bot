@@ -21,13 +21,13 @@ def linkedin_link(keywords, location):
 def build_jobs(user):
     want = user.get("want_job", user.get("spec", "Finance"))
     city = user.get("city", "Saudi Arabia")
-    name = user.get("name", "وائل")
+    name = user.get("name", "")
     links = [
         (f"💼 {want} - {city}", want, city),
         (f"📊 {want} - توه نازل", want + " entry level", city),
         (f"🏦 {want} - بالسعودية", want, "Saudi Arabia"),
     ]
-    text = f"هلا والله {name} 👋 جبت لك وظايف جديدة توها نازلة، شفها بسرعة قبل ما تطير:\n\n"
+    text = f"هلا والله {name} 👋 انا وائل، جبت لك وظايف جديدة توها نازلة، شفها بسرعة قبل ما تطير:\n\n"
     new_count = 0
     for title, kw, loc in links:
         link = linkedin_link(kw, loc)
@@ -39,7 +39,7 @@ def build_jobs(user):
         text += f"{title}\n🔗 {link}\n\n"
     if new_count == 0:
         sent_jobs.clear()
-        text = f"هلا {name} 👋 تحديث جديد وصل:\n\n"
+        text = f"هلا {name} 👋 انا وائل، تحديث جديد وصل:\n\n"
         for title, kw, loc in links:
             text += f"{title}\n🔗 {linkedin_link(kw, loc)}\n\n"
     text += "عجبتك وحدة؟ علمني وأنا أقولك كيف تقدم عليها صح 👌"
@@ -52,11 +52,11 @@ def chat(text, chat_id):
 
     outside = ["مباراة", "فيلم", "اغنية", "لعبة", "طبخ", "حب", "سياسة", "نكتة", "طقس"]
     if any(w in tl for w in outside):
-        return "ههههه لا لا، أنا حق وظايف بس يا بعدي 😅\nخلنا في الوظايف، وش رايك أجيب لك وظايف اليوم؟ ارسل /jobs"
+        return "ههههه لا لا، انا وائل حق وظايف بس يا بعدي 😅\nخلنا في الوظايف، وش رايك أجيب لك وظايف اليوم؟ ارسل /jobs"
 
     if tl.startswith("/start"):
         users[chat_id] = {"step": "name"}
-        return "هلا والله 👋 نورت\n\nأنا خويك حق الوظايف، بجيب لك وظايف كل 6 ساعات ولا أكرر عليك شي.\n\nبس قبل كل شي، علمني وش اسمك الكريم؟"
+        return "هلا والله 👋 نورت\n\nانا وائل، مستشارك التوظيفي، بجيب لك وظايف كل 6 ساعات ولا أكرر عليك شي.\n\nبس قبل كل شي، علمني وش اسمك الكريم؟"
 
     if user.get("step") == "name":
         user["name"] = t
@@ -87,7 +87,7 @@ def chat(text, chat_id):
         user["city"] = city
         user["step"] = "done"
         users[chat_id] = user
-        return f"أبشر يا {user['name']}، حفظت كل شي عندي ✅\n\n👤 اسمك: {user['name']}\n🎓 تخصصك: {user['spec']}\n💼 ودك تصير: {user['want_job']}\n📍 مدينتك: {city}\n\nخلاص الحين أنا عرفتك، بجيب لك وظايف كل 6 ساعات على حسب ذوقك.\n\nجرب الحين ارسل /jobs وشوف وش جبت لك"
+        return f"أبشر يا {user['name']}، انا وائل حفظت كل شي عندي ✅\n\n👤 اسمك: {user['name']}\n🎓 تخصصك: {user['spec']}\n💼 ودك تصير: {user['want_job']}\n📍 مدينتك: {city}\n\nخلاص الحين أنا عرفتك، بجيب لك وظايف كل 6 ساعات على حسب ذوقك.\n\nجرب الحين ارسل /jobs وشوف وش جبت لك"
 
     if tl.startswith("/jobs") or "وظيفة" in tl or "وظايف" in tl:
         return build_jobs(user)
@@ -101,7 +101,7 @@ def chat(text, chat_id):
     if "مقابلة" in tl:
         return "المقابلة لا تخاف منها، تراها سواليف بس 😎\n\nبيسألونك:\n1. عرف بنفسك؟ لا تطول، دقيقة بس\n2. ليش ودك هالوظيفة؟ قل لهم لأنك تشوف نفسك فيها\n3. كيف تتعامل مع الضغط؟ اعطهم مثال حقيقي\n\nأهم شي لا تتوتر، خلك واثق، انت كفو."
 
-    return f"هلا والله {user.get('name','')} 👋\n\nوش رايك؟\n• تبي وظايف؟ ارسل /jobs\n• تبي دورات؟ قل: وش الدورات اللي تنفعني؟\n• تبي تظبط CV؟ قل: كيف أعدل CV حقي؟\n• عندك مقابلة؟ قل: علمني أسئلة المقابلة"
+    return f"هلا والله {user.get('name','')} 👋 انا وائل\n\nوش رايك؟\n• تبي وظايف؟ ارسل /jobs\n• تبي دورات؟ قل: وش الدورات اللي تنفعني؟\n• تبي تظبط CV؟ قل: كيف أعدل CV حقي؟\n• عندك مقابلة؟ قل: علمني أسئلة المقابلة"
 
 @flask_app.route("/")
 def home():
