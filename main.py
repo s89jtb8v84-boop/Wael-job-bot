@@ -11,7 +11,10 @@ users = {}
 
 def send_message(chat_id, text):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=20)
+    try:
+        requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=20)
+    except:
+        pass
 
 def linkedin_link(keywords, location):
     return f"https://www.linkedin.com/jobs/search/?keywords={quote(keywords)}&location={quote(location)}&f_TPR=r21600&f_JT=F&f_WT=1"
@@ -38,22 +41,20 @@ def ask_groq(chat_id, user_text):
             "https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
             json={
-                "model": "llama-3.1-8b-instant",
+                "model": "openai/gpt-oss-20b",
                 "messages": [{"role": "system", "content": SYSTEM_PROMPT}] + hist,
                 "temperature": 0.8,
                 "max_tokens": 500
             },
-            timeout=25
+            timeout=30
         )
         data = r.json()
         if "choices" not in data:
-            print("GROQ ERROR DATA:", data)
-            return f"المشكلة من Groq: {data.get('error', {}).get('message', 'خطأ غير معروف')}"
+            return "والله يا بعدي، Groq رفض الطلب، تأكد من المفتاح وارجع جرب."
         reply = data["choices"][0]["message"]["content"]
         users[chat_id]["history"].append({"role": "assistant", "content": reply})
         return reply
     except Exception as e:
-        print("GROQ EXCEPTION:", str(e))
         return "والله يا بعدي صار عندي لخبطة شوي، علمني مرة ثانية وش كنت تقول؟"
 
 @app.route("/")
@@ -88,10 +89,6 @@ def setwebhook():
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/setWebhook?url={base}/webhook"
     r = requests.get(url, timeout=15)
     return r.text
-
-@app.route("/test")
-def test():
-    return f"BOT_TOKEN: {bool(BOT_TOKEN)} | GROQ_KEY: {bool(GROQ_KEY)} | GROQ_LEN: {len(GROQ_KEY) if GROQ_KEY else 0}"
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))
