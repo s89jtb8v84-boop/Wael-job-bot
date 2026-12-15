@@ -1,44 +1,38 @@
 import os
 import requests
 from flask import Flask, request, jsonify
+from urllib.parse import quote
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
-APP_ID = os.getenv("ADZUNA_APP_ID")
-APP_KEY = os.getenv("ADZUNA_APP_KEY")
 WEBHOOK_URL = os.getenv("RENDER_EXTERNAL_URL", "") + "/webhook"
 
 flask_app = Flask(__name__)
 
 def send_message(chat_id, text):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=15)
+    requests.post(url, json={"chat_id": chat_id, "text": text, "disable_web_page_preview": False}, timeout=15)
 
-def get_jobs(query="وظائف", location="Riyadh"):
-    url = "https://api.adzuna.com/v1/api/jobs/sa/search/1"
-    if query.strip() in ["وظائف", "وظيفة", "jobs", "/jobs", ""]:
-        what = ""
-    else:
-        what = query
-    params = {"app_id": APP_ID, "app_key": APP_KEY, "results_per_page": 5, "what": what, "where": location}
-    try:
-        r = requests.get(url, params=params, timeout=15)
-        jobs = r.json().get("results", [])
-        if not jobs:
-            params.pop("where", None)
-            r = requests.get(url, params=params, timeout=15)
-            jobs = r.json().get("results", [])
-        if not jobs:
-            return "ما لقيت وظائف الحين، جرب كلمة ثانية."
-        text = f"📌 وظائف {query} في {location}:\n\n"
-        for j in jobs:
-            title = j.get("title", "بدون عنوان")
-            company = j.get("company", {}).get("display_name", "شركة غير معروفة")
-            loc = j.get("location", {}).get("display_name", "")
-            link = j.get("redirect_url", "")
-            text += f"• {title}\n{company} - {loc}\n🔗 {link}\n\n"
-        return text
-    except Exception as e:
-        return f"صار خطأ: {e}"
+def linkedin_link(keywords, location):
+    return f"https://www.linkedin.com/jobs/search/?keywords={quote(keywords)}&location={quote(location)}&f_TPR=r86400&f_JT=F&f_WT=1"
+
+def get_my_jobs():
+    jobs = [
+        ("💰 محلل مالي - الرياض", "Financial Analyst", "Riyadh, Saudi Arabia"),
+        ("📊 محاسب - الرياض", "Accountant", "Riyadh, Saudi Arabia"),
+        ("🏦 وظائف بنوك - الرياض", "Banking", "Riyadh, Saudi Arabia"),
+        ("📞 تحصيل ديون - الرياض", "Debt Collection", "Riyadh, Saudi Arabia"),
+        ("💰 محلل مالي - الدمام / الخبر", "Financial Analyst", "Dammam, Saudi Arabia"),
+        ("📊 محاسب - الدمام / الخبر", "Accountant", "Khobar, Saudi Arabia"),
+        ("📞 تحصيل ديون - الدمام", "Debt Collection Specialist", "Dammam, Saudi Arabia"),
+        ("🏦 وظائف بنوك - الجبيل", "Banking", "Jubail, Saudi Arabia"),
+        ("🎓 برامج خريجين / تمهير", "Graduate Program Finance", "Saudi Arabia"),
+    ]
+    text = "📌 وظائف مناسبة لك اليوم من LinkedIn:\nوظائف آخر 24 ساعة - دوام كامل - حضوري\n\n"
+    for title, kw, loc in jobs:
+        link = linkedin_link(kw, loc)
+        text += f"{title}\n🔗 {link}\n\n"
+    text += "اضغط الرابط وقدم مباشرة من لينكدإن 👆"
+    return text
 
 @flask_app.route("/")
 def home():
@@ -53,18 +47,11 @@ def webhook():
     if not chat_id or not text:
         return jsonify({"ok": True})
     if text.startswith("/start"):
-        send_message(chat_id, "هلا وائل 👋\nبوت الوظائف شغال بوظائف حقيقية من Adzuna\n\nجرب:\n/jobs - وظائف الرياض\n/jobs جدة\n/jobs محاسب")
+        send_message(chat_id, "هلا وائل 👋\nبوتك صار يجيب لك وظائف لينكدإن المناسبة لك:\n\n✅ مالية - محاسبة - بنوك - تحصيل ديون\n✅ الرياض - الدمام - الخبر - الجبيل\n✅ دوام كامل - حضوري\n\nارسل /jobs عشان تشوف وظائف اليوم")
     elif text.startswith("/jobs"):
-        query = text.replace("/jobs", "").strip() or "وظائف"
-        location = "Riyadh"
-        if "جدة" in query or "Jeddah" in query:
-            location = "Jeddah"
-        if "الدمام" in query or "Dammam" in query:
-            location = "Dammam"
-        send_message(chat_id, "جاري البحث... 🔍")
-        send_message(chat_id, get_jobs(query, location))
+        send_message(chat_id, get_my_jobs())
     else:
-        send_message(chat_id, "جرب /jobs أو /start")
+        send_message(chat_id, "جرب /jobs")
     return jsonify({"ok": True})
 
 @flask_app.route("/setwebhook")
