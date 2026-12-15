@@ -1,4 +1,5 @@
 import os
+import asyncio
 from threading import Thread
 from flask import Flask
 from telegram import Update
@@ -19,9 +20,11 @@ async def jobs(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def run_flask():
     port = int(os.environ.get("PORT", 10000))
-    app_flask.run(host="0.0.0.0", port=port)
+    app_flask.run(host="0.0.0.0", port=port, use_reloader=False)
 
 def main():
+    # هذا السطر هو الإصلاح - ينشئ Event Loop قبل ما يشتغل أي Thread
+    asyncio.set_event_loop(asyncio.new_event_loop())
     Thread(target=run_flask, daemon=True).start()
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
