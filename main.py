@@ -1,34 +1,24 @@
 import os
-import asyncio
-import threading
 import requests
-from flask import Flask
-from telegram import Update
-from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
+from flask import Flask, request, jsonify
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 APP_ID = os.getenv("ADZUNA_APP_ID")
 APP_KEY = os.getenv("ADZUNA_APP_KEY")
+WEBHOOK_URL = os.getenv("RENDER_EXTERNAL_URL", "") + "/webhook"
 
 flask_app = Flask(__name__)
 
-@flask_app.route("/")
-def home():
-    return "Bot is running!"
+def send_message(chat_id, text):
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=15)
 
 def get_jobs(query="وظائف", location="Riyadh"):
     url = "https://api.adzuna.com/v1/api/jobs/sa/search/1"
-    params = {
-        "app_id": APP_ID,
-        "app_key": APP_KEY,
-        "results_per_page": 5,
-        "what": query,
-        "where": location,
-    }
+    params = {"app_id": APP_ID, "app_key": APP_KEY, "results_per_page": 5, "what": query, "where": location}
     try:
         r = requests.get(url, params=params, timeout=15)
-        data = r.json()
-        jobs = data.get("results", [])
+        jobs = r.json().get("results", [])
         if not jobs:
             return "ما لقيت وظائف الحين، جرب كلمة ثانية."
         text = f"📌 وظائف {query} في {location}:\n\n"
@@ -42,37 +32,38 @@ def get_jobs(query="وظائف", location="Riyadh"):
     except Exception as e:
         return f"صار خطأ: {e}"
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "هلا وائل 👋\nبوت الوظائف شغال بوظائف حقيقية من Adzuna\n\nجرب:\n/jobs - وظائف الرياض\n/jobs جدة\n/jobs محاسب"
-    )
+@flask_app.route("/")
+def home():
+    return "Bot is running!"
 
-async def jobs(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = " ".join(context.args) if context.args else "وظائف"
-    location = "Riyadh"
-    if "جدة" in query or "Jeddah" in query:
-        location = "Jeddah"
-    if "الدمام" in query or "Dammam" in query:
-        location = "Dammam"
-    await update.message.reply_text("جاري البحث... 🔍")
-    text = get_jobs(query, location)
-    await update.message.reply_text(text)
+@flask_app.route("/webhook", methods=["POST"])
+def webhook():
+    data = request.get_json(force=True, silent=True) or {}
+    msg = data.get("message", {})
+    chat_id = msg.get("chat", {}).get("id")
+    text = msg.get("text", "")
+    if not chat_id or not text:
+        return jsonify({"ok": True})
+    if text.startswith("/start"):
+        send_message(chat_id, "هلا وائل 👋\nبوت الوظائف شغال بوظائف حقيقية من Adzuna\n\nجرب:\n/jobs - وظائف الرياض\n/jobs جدة\n/jobs محاسب")
+    elif text.startswith("/jobs"):
+        query = text.replace("/jobs", "").strip() or "وظائف"
+        location = "Riyadh"
+        if "جدة" in query or "Jeddah" in query:
+            location = "Jeddah"
+        if "الدمام" in query or "Dammam" in query:
+            location = "Dammam"
+        send_message(chat_id, "جاري البحث... 🔍")
+        send_message(chat_id, get_jobs(query, location))
+    else:
+        send_message(chat_id, "جرب /jobs أو /start")
+    return jsonify({"ok": True})
 
-def run_bot():
-    try:
-        print("Bot starting...", flush=True)
-        requests.get(f"https://api.telegram.org/bot{BOT_TOKEN}/deleteWebhook?drop_pending_updates=true", timeout=10)
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        app = ApplicationBuilder().token(BOT_TOKEN).build()
-        app.add_handler(CommandHandler("start", start))
-        app.add_handler(CommandHandler("jobs", jobs))
-        print("Bot started...", flush=True)
-        app.run_polling()
-    except Exception as e:
-        print(f"BOT ERROR: {e}", flush=True)
+@flask_app.route("/setwebhook")
+def setwebhook():
+    r = requests.get(f"https://api.telegram.org/bot{BOT_TOKEN}/setWebhook?url={WEBHOOK_URL}", timeout=15)
+    return r.text
 
 if __name__ == "__main__":
-    threading.Thread(target=run_bot, daemon=True).start()
     port = int(os.environ.get("PORT", 10000))
     flask_app.run(host="0.0.0.0", port=port)
