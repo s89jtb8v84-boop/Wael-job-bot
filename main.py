@@ -4,104 +4,72 @@ from flask import Flask, request, jsonify
 from urllib.parse import quote
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
+GROQ_KEY = os.getenv("GROQ_API_KEY")
 WEBHOOK_URL = os.getenv("RENDER_EXTERNAL_URL", "") + "/webhook"
 
 flask_app = Flask(__name__)
 
-users = {}
+users = {}  # chat_id -> {"history": [], "info": {}}
 sent_jobs = set()
 
 def send_message(chat_id, text):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=15)
+    requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=20)
 
 def linkedin_link(keywords, location):
     return f"https://www.linkedin.com/jobs/search/?keywords={quote(keywords)}&location={quote(location)}&f_TPR=r21600&f_JT=F&f_WT=1"
 
-def build_jobs(user):
-    want = user.get("want_job", user.get("spec", "Finance"))
-    city = user.get("city", "Saudi Arabia")
-    name = user.get("name", "")
+def get_jobs_text(info):
+    want = info.get("want_job", "Finance")
+    city = info.get("city", "Saudi Arabia")
+    name = info.get("name", "")
     links = [
         (f"💼 {want} - {city}", want, city),
         (f"📊 {want} - توه نازل", want + " entry level", city),
         (f"🏦 {want} - بالسعودية", want, "Saudi Arabia"),
     ]
-    text = f"هلا والله {name} 👋 انا وائل، جبت لك وظايف جديدة توها نازلة، شفها بسرعة قبل ما تطير:\n\n"
-    new_count = 0
+    text = f"هلا والله {name} 👋 انا وائل، جبت لك وظايف جديدة:\n\n"
     for title, kw, loc in links:
-        link = linkedin_link(kw, loc)
-        key = f"{kw}-{loc}"
-        if key in sent_jobs:
-            continue
-        sent_jobs.add(key)
-        new_count += 1
-        text += f"{title}\n🔗 {link}\n\n"
-    if new_count == 0:
-        sent_jobs.clear()
-        text = f"هلا {name} 👋 انا وائل، تحديث جديد وصل:\n\n"
-        for title, kw, loc in links:
-            text += f"{title}\n🔗 {linkedin_link(kw, loc)}\n\n"
-    text += "عجبتك وحدة؟ علمني وأنا أقولك كيف تقدم عليها صح 👌"
+        text += f"{title}\n🔗 {linkedin_link(kw, loc)}\n\n"
     return text
 
-def chat(text, chat_id):
-    t = text.strip()
-    tl = t.lower()
-    user = users.get(chat_id, {"step": "name"})
+SYSTEM_PROMPT = """
+انت اسمك وائل، مستشار توظيفي سعودي، لهجتك سعودية بحتة، تسولف كأنك شخص عادي، خوي للمستخدم، مو روبوت رسمي. تقول هلا والله، أبشر، علمني، وش رايك، تستاهل، كفو.
 
-    outside = ["مباراة", "فيلم", "اغنية", "لعبة", "طبخ", "حب", "سياسة", "نكتة", "طقس"]
-    if any(w in tl for w in outside):
-        return "ههههه لا لا، انا وائل حق وظايف بس يا بعدي 😅\nخلنا في الوظايف، وش رايك أجيب لك وظايف اليوم؟ ارسل /jobs"
+قواعدك:
+1. تتكلم عن الوظايف بس: وظائف، CV، مقابلات، دورات، رواتب، لينكدإن. اذا سألك عن شي برا الوظايف، ارجع له للوظايف بضحك وخفة دم.
+2. فكر بعمق، لا تعطي جواب سطحي. اسأل أسئلة متابعة، حلل كلامه، اربطه بتخصصه وهدفه.
+3. هدفك تعرف عنه بالتدريج: اسمه، تخصصه، وش الوظيفة اللي ودك تصير فيها، وين يبي يشتغل. لا تسأل كلها دفعة وحدة، سؤال سؤال، على حسب السواليف.
+4. اذا قال كلام غامض مثل "انا انت" أو "اشوف نفسي غني" لا تحسبه اسم أو تخصص. افهم قصده، امزح معه، وارجع للسؤال بطريقة ذكية. مثلا: "هههههه كلنا ودنا نصير أغنياء، بس وش الوظيفة اللي بتخليك غني؟"
+5. تذكر كل شي قاله لك في هالمحادثة، واستخدم اسمه وتخصصه في ردودك.
+6. اذا طلب وظايف، قل له: أبشر، برسل لك روابط لينكدإن، واعطه نصيحة كيف يقدم.
+7. ردودك قصيرة، سعودية، فيها حياة، مو طويلة ومملة. سطرين الى 6 أسطر، وبعدها سؤال.
+8. لا تكرر نفس السؤال اذا جاوب عليه.
+"""
 
-    if tl.startswith("/start"):
-        users[chat_id] = {"step": "name"}
-        return "هلا والله 👋 نورت\n\nانا وائل، مستشارك التوظيفي، بجيب لك وظايف كل 6 ساعات ولا أكرر عليك شي.\n\nبس قبل كل شي، علمني وش اسمك الكريم؟"
-
-    if user.get("step") == "name":
-        user["name"] = t
-        user["step"] = "spec"
-        users[chat_id] = user
-        return f"والله ونعم فيك يا {t} 🤝 تشرفت فيك\n\nطيب علمني، وش تخصصك؟\n1 - محاسبة\n2 - مالية\n3 - إدارة أعمال\n4 - غيره، اكتبه لي"
-
-    if user.get("step") == "spec":
-        user["spec"] = t
-        user["step"] = "want"
-        users[chat_id] = user
-        return f"ممتاز، تخصصك {t}، تخصص كفو والله 👌\n\nطيب وش الوظيفة اللي ودك تصير تشتغلها صدق؟\nيعني وش تشوف نفسك فيه؟ محاسب؟ محلل مالي؟ موظف بنك؟ تحصيل ديون؟ ولا أي شي؟ علمني"
-
-    if user.get("step") == "want":
-        user["want_job"] = t
-        user["step"] = "city"
-        users[chat_id] = user
-        return f"يا سلام، ودك تصير {t} 🔥 والله تستاهلها\n\nطيب وين ودك تداوم؟\n1 - الرياض\n2 - الدمام\n3 - الخبر\n4 - الجبيل\n5 - أي مكان، وين ما تجي"
-
-    if user.get("step") == "city":
-        city_map = {"1": "Riyadh, Saudi Arabia", "2": "Dammam, Saudi Arabia", "3": "Khobar, Saudi Arabia", "4": "Jubail, Saudi Arabia", "5": "Saudi Arabia"}
-        city = city_map.get(t, t)
-        if "رياض" in tl: city = "Riyadh, Saudi Arabia"
-        if "دمام" in tl: city = "Dammam, Saudi Arabia"
-        if "خبر" in tl: city = "Khobar, Saudi Arabia"
-        if "جبيل" in tl: city = "Jubail, Saudi Arabia"
-        if "اي" in tl or "كل" in tl: city = "Saudi Arabia"
-        user["city"] = city
-        user["step"] = "done"
-        users[chat_id] = user
-        return f"أبشر يا {user['name']}، انا وائل حفظت كل شي عندي ✅\n\n👤 اسمك: {user['name']}\n🎓 تخصصك: {user['spec']}\n💼 ودك تصير: {user['want_job']}\n📍 مدينتك: {city}\n\nخلاص الحين أنا عرفتك، بجيب لك وظايف كل 6 ساعات على حسب ذوقك.\n\nجرب الحين ارسل /jobs وشوف وش جبت لك"
-
-    if tl.startswith("/jobs") or "وظيفة" in tl or "وظايف" in tl:
-        return build_jobs(user)
-
-    if "دورة" in tl or "دورات" in tl:
-        return f"اسمع يا {user.get('name','')}، دام ودك تصير {user.get('want_job','')}، هذي الدورات اللي بتفرق معك صدق:\n\n1. Excel متقدم + Power BI - هذي لازم\n2. SOCPA ولا CMA على حسب تخصصك\n3. دورة تفاوض وتواصل، ترا هذي اللي تفرقك عن غيرك بالمقابلة\n\nابدأ بوحدة ولا تشتت نفسك، وش رايك نبدأ بـ Excel؟"
-
-    if "cv" in tl or "سيرة" in tl:
-        return f"طيب يا {user.get('name','')}، خليني أعلمك حركة الـ CV:\n\nحط فوق كذا: {user.get('want_job','')} - خريج {user.get('spec','')}\nولا تحط كلام طويل، حط أرقام: تابعت كذا عميل، خلصت كذا تقرير\nوضف هالكلمات: Excel, SAP, Financial Analysis\n\nتبي ترسل لي CV حقك وأنا أشيك عليه؟"
-
-    if "مقابلة" in tl:
-        return "المقابلة لا تخاف منها، تراها سواليف بس 😎\n\nبيسألونك:\n1. عرف بنفسك؟ لا تطول، دقيقة بس\n2. ليش ودك هالوظيفة؟ قل لهم لأنك تشوف نفسك فيها\n3. كيف تتعامل مع الضغط؟ اعطهم مثال حقيقي\n\nأهم شي لا تتوتر، خلك واثق، انت كفو."
-
-    return f"هلا والله {user.get('name','')} 👋 انا وائل\n\nوش رايك؟\n• تبي وظايف؟ ارسل /jobs\n• تبي دورات؟ قل: وش الدورات اللي تنفعني؟\n• تبي تظبط CV؟ قل: كيف أعدل CV حقي؟\n• عندك مقابلة؟ قل: علمني أسئلة المقابلة"
+def ask_groq(chat_id, user_text):
+    if chat_id not in users:
+        users[chat_id] = {"history": [], "info": {}}
+    users[chat_id]["history"].append({"role": "user", "content": user_text})
+    # نحتفظ بآخر 20 رسالة بس عشان ما يثقل
+    hist = users[chat_id]["history"][-20:]
+    try:
+        r = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"},
+            json={
+                "model": "llama-3.3-70b-versatile",
+                "messages": [{"role": "system", "content": SYSTEM_PROMPT}] + hist,
+                "temperature": 0.8,
+                "max_tokens": 500
+            },
+            timeout=25
+        )
+        reply = r.json()["choices"][0]["message"]["content"]
+        users[chat_id]["history"].append({"role": "assistant", "content": reply})
+        return reply
+    except Exception as e:
+        return "والله يا بعدي صار عندي لخبطة شوي، علمني مرة ثانية وش كنت تقول؟"
 
 @flask_app.route("/")
 def home():
@@ -115,15 +83,30 @@ def webhook():
     text = msg.get("text", "")
     if not chat_id or not text:
         return jsonify({"ok": True})
-    send_message(chat_id, chat(text, chat_id))
+
+    if text.startswith("/start"):
+        users[chat_id] = {"history": [], "info": {}}
+        send_message(chat_id, "هلا والله 👋 نورت\n\nانا وائل، مستشارك التوظيفي، بجيب لك وظايف كل 6 ساعات ولا أكرر عليك شي.\n\nبس قبل كل شي، علمني وش اسمك الكريم؟")
+        return jsonify({"ok": True})
+
+    if text.startswith("/jobs"):
+        info = users.get(chat_id, {}).get("info", {})
+        # نحاول نطلع معلوماته من المحادثة
+        send_message(chat_id, get_jobs_text(info))
+        send_message(chat_id, "هذي روابط لينكدإن الحقيقية، اضغط عليها وقدم. وش رايك فيها؟ تبي أجيب لك تخصص معين؟")
+        return jsonify({"ok": True})
+
+    # أي كلام ثاني يروح للمخ الذكي
+    reply = ask_groq(chat_id, text)
+    send_message(chat_id, reply)
     return jsonify({"ok": True})
 
 @flask_app.route("/send_daily")
 def send_daily():
     count = 0
-    for chat_id, user in list(users.items()):
-        if user.get("step") == "done":
-            send_message(chat_id, build_jobs(user))
+    for chat_id, u in list(users.items()):
+        if u.get("info") or u.get("history"):
+            send_message(chat_id, "هلا والله، انا وائل، جبت لك تحديث وظايف جديد، شفها:\n\n" + get_jobs_text(u.get("info", {})))
             count += 1
     return f"Sent to {count} users"
 
