@@ -1,5 +1,7 @@
 import os
+import threading
 import requests
+from flask import Flask
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 
@@ -7,15 +9,24 @@ BOT_TOKEN = os.getenv("BOT_TOKEN")
 APP_ID = os.getenv("ADZUNA_APP_ID")
 APP_KEY = os.getenv("ADZUNA_APP_KEY")
 
+flask_app = Flask(__name__)
+
+@flask_app.route("/")
+def home():
+    return "Bot is running!"
+
+def run_flask():
+    port = int(os.environ.get("PORT", 10000))
+    flask_app.run(host="0.0.0.0", port=port)
+
 def get_jobs(query="وظائف", location="Riyadh"):
-    url = f"https://api.adzuna.com/v1/api/jobs/sa/search/1"
+    url = "https://api.adzuna.com/v1/api/jobs/sa/search/1"
     params = {
         "app_id": APP_ID,
         "app_key": APP_KEY,
         "results_per_page": 5,
         "what": query,
         "where": location,
-        "content-type": "application/json"
     }
     try:
         r = requests.get(url, params=params, timeout=15)
@@ -42,7 +53,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def jobs(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = " ".join(context.args) if context.args else "وظائف"
     location = "Riyadh"
-    # اذا كتب جدة او الدمام نغير المدينة
     if "جدة" in query or "Jeddah" in query:
         location = "Jeddah"
     if "الدمام" in query or "Dammam" in query:
@@ -52,6 +62,7 @@ async def jobs(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(text)
 
 if __name__ == "__main__":
+    threading.Thread(target=run_flask, daemon=True).start()
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("jobs", jobs))
