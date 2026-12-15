@@ -1,35 +1,59 @@
 import os
-import asyncio
-from threading import Thread
-from flask import Flask
+import requests
 from telegram import Update
-from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 
-TOKEN = os.getenv("BOT_TOKEN")
-app_flask = Flask(__name__)
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+APP_ID = os.getenv("ADZUNA_APP_ID")
+APP_KEY = os.getenv("ADZUNA_APP_KEY")
 
-@app_flask.route('/')
-def home():
-    return "Bot is running!"
+def get_jobs(query="وظائف", location="Riyadh"):
+    url = f"https://api.adzuna.com/v1/api/jobs/sa/search/1"
+    params = {
+        "app_id": APP_ID,
+        "app_key": APP_KEY,
+        "results_per_page": 5,
+        "what": query,
+        "where": location,
+        "content-type": "application/json"
+    }
+    try:
+        r = requests.get(url, params=params, timeout=15)
+        data = r.json()
+        jobs = data.get("results", [])
+        if not jobs:
+            return "ما لقيت وظائف الحين، جرب كلمة ثانية."
+        text = f"📌 وظائف {query} في {location}:\n\n"
+        for j in jobs:
+            title = j.get("title", "بدون عنوان")
+            company = j.get("company", {}).get("display_name", "شركة غير معروفة")
+            loc = j.get("location", {}).get("display_name", "")
+            link = j.get("redirect_url", "")
+            text += f"• {title}\n{company} - {loc}\n🔗 {link}\n\n"
+        return text
+    except Exception as e:
+        return f"صار خطأ: {e}"
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("هلا وائل 👋\nبوت الوظايف حقك شغال 24 ساعة\n\nبدور لك على:\n✅ دوام كامل - حضوري\n✅ الرياض - الدمام - الخبر - الجبيل\n✅ مالية - محاسبة - بنوك - تحصيل ديون\n\nارسل /jobs عشان تشوف وظايف تجريبية")
+    await update.message.reply_text(
+        "هلا وائل 👋\nبوت الوظائف شغال بوظائف حقيقية من Adzuna\n\nجرب:\n/jobs - وظائف الرياض\n/jobs جدة\n/jobs محاسب"
+    )
 
 async def jobs(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("وظايف مناسبة لك:\n\n1. Financial Analyst - الرياض\nhttps://www.linkedin.com/jobs\n\n2. Accountant - الدمام\nhttps://www.linkedin.com/jobs\n\n3. Debt Collection - الخبر\nhttps://www.linkedin.com/jobs")
-
-def run_flask():
-    port = int(os.environ.get("PORT", 10000))
-    app_flask.run(host="0.0.0.0", port=port, use_reloader=False)
-
-def main():
-    # هذا السطر هو الإصلاح - ينشئ Event Loop قبل ما يشتغل أي Thread
-    asyncio.set_event_loop(asyncio.new_event_loop())
-    Thread(target=run_flask, daemon=True).start()
-    app = Application.builder().token(TOKEN).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("jobs", jobs))
-    app.run_polling()
+    query = " ".join(context.args) if context.args else "وظائف"
+    location = "Riyadh"
+    # اذا كتب جدة او الدمام نغير المدينة
+    if "جدة" in query or "Jeddah" in query:
+        location = "Jeddah"
+    if "الدمام" in query or "Dammam" in query:
+        location = "Dammam"
+    await update.message.reply_text("جاري البحث... 🔍")
+    text = get_jobs(query, location)
+    await update.message.reply_text(text)
 
 if __name__ == "__main__":
-    main()
+    app = ApplicationBuilder().token(BOT_TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("jobs", jobs))
+    print("Bot started...")
+    app.run_polling()
