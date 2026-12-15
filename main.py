@@ -15,10 +15,18 @@ def send_message(chat_id, text):
 
 def get_jobs(query="وظائف", location="Riyadh"):
     url = "https://api.adzuna.com/v1/api/jobs/sa/search/1"
-    params = {"app_id": APP_ID, "app_key": APP_KEY, "results_per_page": 5, "what": query, "where": location}
+    if query.strip() in ["وظائف", "وظيفة", "jobs", "/jobs", ""]:
+        what = ""
+    else:
+        what = query
+    params = {"app_id": APP_ID, "app_key": APP_KEY, "results_per_page": 5, "what": what, "where": location}
     try:
         r = requests.get(url, params=params, timeout=15)
         jobs = r.json().get("results", [])
+        if not jobs:
+            params.pop("where", None)
+            r = requests.get(url, params=params, timeout=15)
+            jobs = r.json().get("results", [])
         if not jobs:
             return "ما لقيت وظائف الحين، جرب كلمة ثانية."
         text = f"📌 وظائف {query} في {location}:\n\n"
